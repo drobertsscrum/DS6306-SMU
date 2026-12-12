@@ -1,0 +1,490 @@
+---
+title: "Yellow Taxi Tipping Habits"
+author: "Diane Roberts"
+date: "2026-04-04"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Ingest data
+```{r}
+library(arrow)
+library(dplyr)
+
+# Based on the amount of data > 39M for all files, I decided to pull in January and December (perhaps high holiday and winter weather months), June and Septemnber (represent), Q2 and Q3
+
+# Put all 12 files into 1 file for evaluation
+# Note: anotehr efficiency would be to determine if there are actually 12 months worth of valid data. This code assumes that I selected all 12 properly.
+
+taxi_Jan <- read_parquet("/Users/dianewroberts/Documents/DS6306 Project 2 Jones and Roberts/yellow_tripdata_2022-01.parquet")
+taxi_June <- read_parquet("/Users/dianewroberts/Documents/DS6306 Project 2 Jones and Roberts/yellow_tripdata_2022-06.parquet")
+taxi_Sep <- read_parquet("/Users/dianewroberts/Documents/DS6306 Project 2 Jones and Roberts/yellow_tripdata_2022-09.parquet")
+taxi_Dec <- read_parquet("/Users/dianewroberts/Documents/DS6306 Project 2 Jones and Roberts/yellow_tripdata_2022-12.parquet")
+nrow(taxi_Jan)
+nrow(taxi_June)
+nrow(taxi_Sep)
+nrow(taxi_Dec)
+
+# Interactive read_parquet does not work wirh R Markdown Knit
+#print("\nSelect month 01")
+#taxi_Jan <- read_parquet(file.choose(), header = TRUE)
+#print("\nSelect month 06")
+#taxi_June <- read_parquet(file.choose(), header = TRUE)
+#print("\nSelect month 09")
+#taxi_Sep <- read_parquet(file.choose(), header = TRUE)
+#print("\nSelect month 12")
+#taxi_Dec <- read_parquet(file.choose(), header = TRUE)
+
+
+```
+## Start EDA, determine zones and create train and test datasets. First I am only going to use the data from January since the taxi_all table is large
+```{r}
+
+library(ggplot2)
+library(lubridate)
+
+#titanicClean = titanic_nb %>%
+#  filter(!is.na(Age) & !is.na(Pclass))
+
+# Evalute tip against fare where tip > 0
+taxi_Jan_clean <- taxi_Jan %>%
+  filter(tip_amount > 0)
+
+taxi_June_clean <- taxi_June %>%
+  filter(tip_amount > 0)
+
+taxi_Sep_clean <- taxi_Sep %>%
+  filter(tip_amount > 0)
+
+taxi_Dec_clean <- taxi_Dec %>%
+  filter(tip_amount > 0)
+  
+taxi_list <- list(
+  Jan  = taxi_Jan_clean,
+  June = taxi_June_clean,
+  Sep  = taxi_Sep_clean,
+  Dec  = taxi_Dec_clean
+)
+
+head(taxi_list)
+str(taxi_list)
+
+top5_combined <- lapply(names(taxi_list), function(m) {
+  taxi_list[[m]] %>%
+    count(PULocationID, sort = TRUE) %>%
+    slice_head(n = 5) %>%
+    mutate(month = m)
+}) %>%
+  bind_rows()
+
+top5_combined
+
+## The top 5 zones for pickup are 132, 142, 161, 236 and 237 across all 4 months
+## According to an article: https://blog.tstc.org/wp-content/uploads/2017/04/how-car-free-is-nyc.pdf
+## The % of residents who own cars are Manhattan = 23.3%, Bronx 43.7%, Brooklyn 44.7%, Queens 63.8%, Stten Island 82.2%
+
+## My original assumption was that the burroughs with the lowest number of residents who own a car, would have the highest number of taxi pickups. 
+## However, this only held for Manhattan which had zones 236, 142, 237 and 161. Queens had 132
+
+taxi_Jan_top5 <- taxi_Jan_clean %>%
+  filter(PULocationID == 132 | PULocationID == 142 | PULocationID == 161 | PULocationID == 236 | PULocationID == 237)
+
+taxi_June_top5 <- taxi_June_clean %>%
+  filter(PULocationID == 132 | PULocationID == 142 | PULocationID == 161 | PULocationID == 236 | PULocationID == 237)
+
+taxi_Sep_top5 <- taxi_Sep_clean %>%
+  filter(PULocationID == 132 | PULocationID == 142 | PULocationID == 161 | PULocationID == 236 | PULocationID == 237)
+      
+taxi_Dec_top5 <- taxi_Dec_clean %>%
+  filter(PULocationID == 132 | PULocationID == 142 | PULocationID == 161 | PULocationID == 236 | PULocationID == 237)
+
+head(taxi_Jan_top5)
+head(taxi_June_top5)
+head(taxi_Sep_top5)
+head(taxi_Dec_top5)
+
+## Now visualize the data in each file for tip_amount vs fare_amount
+
+top_ids <- c(132, 142, 161, 236, 237)
+class(taxi_Jan_top5)
+str(taxi_Jan_top5)
+dim(taxi_Jan_top5)
+
+ggplot(taxi_Jan_clean %>% filter(PULocationID %in% top_ids),
+       aes(x = factor(PULocationID), y = tip_amount)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(
+    title = "Tip Distribution by Pickup Location for January 2022",
+    x = "Pickup Location ID",
+    y = "Tip Amount ($)") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3)
+    
+ggplot(taxi_June_clean %>% filter(PULocationID %in% top_ids),
+       aes(x = factor(PULocationID), y = tip_amount)) +
+  geom_boxplot() +
+  coord_cartesian(ylim = c(0, 50)) +
+  labs(
+    title = "Tip Distribution by Pickup Location for June 2022",
+    x = "Pickup Location ID",
+    y = "Tip Amount ($)") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3)
+  
+ggplot(taxi_Sep_clean %>% filter(PULocationID %in% top_ids),
+       aes(x = factor(PULocationID), y = tip_amount)) +
+  geom_boxplot() +
+  coord_cartesian(ylim = c(0, 50)) +
+  labs(
+    title = "Tip Distribution by Pickup Location for September 2022",
+    x = "Pickup Location ID",
+    y = "Tip Amount ($)") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3)
+  
+ggplot(taxi_Dec_clean %>% filter(PULocationID %in% top_ids),
+       aes(x = factor(PULocationID), y = tip_amount)) +
+  geom_boxplot() +
+  coord_cartesian(ylim = c(0, 50)) +
+  labs(
+    title = "Tip Distribution by Pickup Location for December 2022",
+    x = "Pickup Location ID",
+    y = "Tip Amount ($)") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3)
+
+## The boxplots reveals that pickup location 132 in January, June, September and December 2022 hs both the highest median tip and the greatest variability, suggesting it is associated with higher-value trips. Other locations show lower and more consistent tipping behavior.”
+
+## Note that pickup location 132 is also the location for John F Kennedy airport
+
+# I chose 7 variables as having the greatest potential for impact on the tip amount
+# tpep_pickup_datatime, tpep_dropoff_datetime, trip_distance, RatecodeID, fare_amount, extra and airport_fee
+
+#Create 2 new variables in each dataset related to the time and day of the week that a trip was made for each month
+
+taxi_Jan_top5$pickup_hour <- hour(taxi_Jan_top5$tpep_pickup_datetime)
+taxi_Jan_top5$pickup_day  <- wday(taxi_Jan_top5$tpep_pickup_datetime)
+taxi_June_top5$pickup_hour <- hour(taxi_June_top5$tpep_pickup_datetime)
+taxi_June_top5$pickup_day  <- wday(taxi_June_top5$tpep_pickup_datetime)
+taxi_Sep_top5$pickup_hour <- hour(taxi_Sep_top5$tpep_pickup_datetime)
+taxi_Sep_top5$pickup_day  <- wday(taxi_Sep_top5$tpep_pickup_datetime)
+taxi_Dec_top5$pickup_hour <- hour(taxi_Dec_top5$tpep_pickup_datetime)
+taxi_Dec_top5$pickup_day  <- wday(taxi_Dec_top5$tpep_pickup_datetime)
+
+str(taxi_Jan_top5)
+str(taxi_June_top5)
+str(taxi_Sep_top5)
+str(taxi_Dec_top5)
+
+# Factor RatecodeID. No need to scale the numeric variables for linear regression
+
+taxi_Jan_top5$RatecodeID  <- as.factor(taxi_Jan_top5$RatecodeID)
+taxi_June_top5$RatecodeID <- as.factor(taxi_June_top5$RatecodeID)
+taxi_Sep_top5$RatecodeID  <- as.factor(taxi_Sep_top5$RatecodeID)
+taxi_Dec_top5$RatecodeID  <- as.factor(taxi_Dec_top5$RatecodeID)
+
+```
+# Continue EDA
+```{r}
+
+library(dplyr)
+library(ggplot2)
+library(lubridate)
+
+taxi_months <- list(
+  Jan  = taxi_Jan_top5,
+  June = taxi_June_top5,
+  Sep  = taxi_Sep_top5,
+  Dec  = taxi_Dec_top5
+)
+
+for (m in names(taxi_months)) {
+  
+  df <- taxi_months[[m]]
+  
+  # Summarize average tip by hour and zone
+  plot_data <- df %>%
+    group_by(PULocationID, pickup_hour) %>%
+    summarise(avg_tip = mean(tip_amount, na.rm = TRUE), .groups = "drop")
+  
+  # Plot
+  p <- ggplot(plot_data, aes(x = pickup_hour, y = avg_tip)) +
+    geom_line() +
+    geom_point() +
+    facet_wrap(~ PULocationID, nrow = 1) +
+    labs(
+      title = paste("Average Tip by Hour -", m),
+      x = "Hour of Day",
+      y = "Average Tip ($)"
+    ) +
+    theme_minimal()
+  
+  print(p)
+}
+
+# The charts continue to show that zone 132 has the highest tipping and this generally occurs late at night
+
+## Now evaluate within each zone by fare amount
+
+ggplot(taxi_Jan_top5,
+       aes(x = fare_amount, y = tip_amount)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  facet_wrap(~ PULocationID) +
+  labs(
+    title = "Tip vs Fare by Zone (January)",
+    x = "Fare Amount ($)",
+    y = "Tip Amount ($)"
+  ) +
+  theme_minimal()
+
+ggplot(taxi_June_top5,
+       aes(x = fare_amount, y = tip_amount)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  facet_wrap(~ PULocationID) +
+  labs(
+    title = "Tip vs Fare by Zone (June)",
+    x = "Fare Amount ($)",
+    y = "Tip Amount ($)"
+  ) +
+  theme_minimal()
+
+ggplot(taxi_Sep_top5,
+       aes(x = fare_amount, y = tip_amount)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  facet_wrap(~ PULocationID) +
+  labs(
+    title = "Tip vs Fare by Zone (September)",
+    x = "Fare Amount ($)",
+    y = "Tip Amount ($)"
+  ) +
+  theme_minimal()
+
+ggplot(taxi_Dec_top5,
+       aes(x = fare_amount, y = tip_amount)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  facet_wrap(~ PULocationID) +
+  labs(
+    title = "Tip vs Fare by Zone (December)",
+    x = "Fare Amount ($)",
+    y = "Tip Amount ($)"
+  ) +
+  theme_minimal()
+
+## These plots do show a relationship between higher fares and higher tips. Zone 132 retains its diffeence across the months. There appears to be a variance in January with higher tips. To evaluate this I am going to see what the rough % of tip to fare is.
+
+taxi_Jan_top5 <- taxi_Jan_top5 %>%
+  mutate(tip_pct = tip_amount / fare_amount)
+#taxi_Jan_top5$tip_pct
+
+ggplot(taxi_Jan_top5,
+       aes(x = factor(PULocationID), y = tip_pct)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  labs(
+    title = "Tip Percentage Distribution by Zone (January)",
+    x = "Pickup Location",
+    y = "Tip Percentage"
+  ) +
+  coord_cartesian(ylim = c(0, 0.5)) +
+  theme_minimal()
+
+
+taxi_June_top5 <- taxi_June_top5 %>%
+  mutate(tip_pct = tip_amount / fare_amount)
+#taxi_June_top5$tip_pct
+
+ggplot(taxi_June_top5,
+       aes(x = factor(PULocationID), y = tip_pct)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  labs(
+    title = "Tip Percentage Distribution by Zone (June)",
+    x = "Pickup Location",
+    y = "Tip Percentage"
+  ) +
+  coord_cartesian(ylim = c(0, 0.5)) +
+  theme_minimal()
+
+taxi_Sep_top5 <- taxi_Sep_top5 %>%
+  mutate(tip_pct = tip_amount / fare_amount)
+#taxi_Sep_top5$tip_pct
+
+ggplot(taxi_Sep_top5,
+       aes(x = factor(PULocationID), y = tip_pct)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  labs(
+    title = "Tip Percentage Distribution by Zone (September)",
+    x = "Pickup Location",
+    y = "Tip Percentage"
+  ) +
+  coord_cartesian(ylim = c(0, 0.5)) +
+  theme_minimal()
+
+taxi_Dec_top5 <- taxi_Dec_top5 %>%
+  mutate(tip_pct = tip_amount / fare_amount)
+#taxi_Dec_top5$tip_pct
+
+ggplot(taxi_Dec_top5,
+       aes(x = factor(PULocationID), y = tip_pct)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  labs(
+    title = "Tip Percentage Distribution by Zone (December)",
+    x = "Pickup Location",
+    y = "Tip Percentage"
+  ) +
+  coord_cartesian(ylim = c(0, 0.5)) +
+  theme_minimal()
+
+## Out of this data can a different set of data. While JFK trips (Zone 132) generate higher tip amounts due to larger fares, they do not exhibit the highest tipping behavior when measured as a percentage. In fact, non-airport zones show higher median tip percentages, suggesting that passengers on shorter trips tend to tip more generously relative to fare.
+
+## Going back to zone 132, I want to evaluate RatecodeID to see if the theory that fares coming from JFK encourage higher tips. RatecodeID is defined as follows: 1=Standard rate, 2=JFK, 3 = Newark, 4 = Nassau or Westchester, 5=Negotiated fare, 6 = Group ride, 99 = Null/unknown
+
+ggplot(taxi_Jan_top5,
+       aes(x = factor(RatecodeID), y = tip_amount)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  facet_wrap(~ PULocationID, nrow = 1) +
+  labs(
+    title = "Tip Amount by Rate Code and Zone (January)",
+    x = "Rate Code",
+    y = "Tip Amount ($)"
+  ) +
+  coord_cartesian(ylim = c(0, 100)) +
+  theme_minimal()
+
+ggplot(taxi_June_top5,
+       aes(x = factor(RatecodeID), y = tip_amount)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  facet_wrap(~ PULocationID, nrow = 1) +
+  labs(
+    title = "Tip Amount by Rate Code and Zone (June)",
+    x = "Rate Code",
+    y = "Tip Amount ($)"
+  ) +
+  coord_cartesian(ylim = c(0, 100)) +
+  theme_minimal()
+
+ggplot(taxi_Sep_top5,
+       aes(x = factor(RatecodeID), y = tip_amount)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  facet_wrap(~ PULocationID, nrow = 1) +
+  labs(
+    title = "Tip Amount by Rate Code and Zone (September)",
+    x = "Rate Code",
+    y = "Tip Amount ($)"
+  ) +
+  coord_cartesian(ylim = c(0, 100)) +
+  theme_minimal()
+
+ggplot(taxi_Dec_top5,
+       aes(x = factor(RatecodeID), y = tip_amount)) +
+  geom_boxplot(fill = "lightblue") +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  facet_wrap(~ PULocationID, nrow = 1) +
+  labs(
+    title = "Tip Amount by Rate Code and Zone (December)",
+    x = "Rate Code",
+    y = "Tip Amount ($)"
+  ) +
+  coord_cartesian(ylim = c(0, 100)) +
+  theme_minimal()
+
+## this analysis shows that the primary driver of higher tip amounts is not location alone, but the fare structure represented by RatecodeID. Zone 132 amplifies this effect because it has a higher concentration of trips under rate codes associated with larger fares.
+
+## Now evaluate tip percentage against RateCode
+
+taxi_all <- bind_rows(
+  taxi_Jan_top5,
+  taxi_June_top5,
+  taxi_Sep_top5,
+  taxi_Dec_top5
+)
+
+## I initially tried to see all points and that gave distortions. Ratecode 6 also contained a significant number of 0s causing division errors and outliers so I removed this for the purpose of visualization
+
+ggplot(taxi_all %>% filter(RatecodeID != 6),
+       aes(x = factor(RatecodeID), y = tip_pct)) +
+  geom_boxplot(fill = "lightblue", outlier.alpha = 0.2) +
+  stat_summary(fun = median, geom = "point", color = "red", size = 3) +
+  coord_cartesian(ylim = c(0, 0.4)) +
+  labs(
+    title = "Tip Percentage by Rate Code",
+    x = "Rate Code",
+    y = "Tip Percentage"
+  ) +
+  theme_minimal()
+
+# This shows that the tip percentage is higher across zone 132
+
+## The last evaluation that I will do is with trip distance and amount
+
+ggplot(taxi_all, aes(x = trip_distance, y = tip_amount)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm") +
+  theme_minimal()
+
+# The last plot came out very distorted around 0. I tried again by limiting the tip amount
+
+ggplot(taxi_all, aes(x = trip_distance, y = tip_amount)) +
+  geom_point(alpha = 0.1) +
+  geom_smooth(method = "lm") +
+  coord_cartesian(xlim = c(0, 20), ylim = c(0, 50)) +
+  theme_minimal()
+
+## Distance does appear to influence tipping but it is a relatively weak relationship.
+```
+## Prepare data for download to a rds file and use in a rshiny app
+```{r}
+
+#Cleaning trip distance
+taxi_clean <- taxi_all %>%
+  filter(trip_distance > 0,
+         trip_distance < 100)
+
+#At this point, I thought the best move was to clean the fare amount and tip amount variables
+taxi_clean <- taxi_clean %>%
+  filter(fare_amount > 0)
+
+taxi_clean <- taxi_clean %>%
+  filter(tip_amount >= 0)
+
+#I created a trip duration variable to merge the dropoff and pickup time and convert them to minutes (correlates with trip distance)
+taxi_clean <- taxi_clean %>%
+  mutate(trip_duration = as.numeric(difftime(tpep_dropoff_datetime,
+                                             tpep_pickup_datetime,
+                                             units = "mins")))
+str(taxi_clean) #New column called trip_duration
+taxi_clean <- taxi_clean %>%
+  filter(trip_duration > 0,
+         trip_duration < 300) #Cap at 5 hours
+
+taxi_clean %>% count(RatecodeID)
+taxi_clean <- taxi_clean %>%
+  filter(!is.na(RatecodeID),
+         RatecodeID != 99)
+
+taxi_clean$pickup_hour <- hour(taxi_clean$tpep_pickup_datetime)
+
+taxi_clean <- taxi_clean %>%
+  filter(payment_type == 1 | payment_type == 2)
+```
+
+#Insight 1: Tipping behavior varies significantly by pickup zone, with zone 132 (JFK Airport) having a high average tip amount
+```{r}
+taxi_clean %>% count(PULocationID, sort = TRUE)
+#Top 5 PU Zones: 236 (Manhattan UES North), 237 (Manhattan UES South), 132 (JFK Airport), 161 (Midtown Center), 186 (Penn Station)
+
+taxi_clean <- taxi_clean%>%
+  mutate(tip_pct = tip_amount / fare_amount)
+
+saveRDS(taxi_clean, "cleaned_data.rds")
+```

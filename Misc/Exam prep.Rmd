@@ -1,0 +1,35 @@
+---
+title: "Carsdataset example"
+author: "Diane Roberts"
+date: "2026-04-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+### Load the dataset and the code
+```{r}
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+
+# cars dataset doesn't need to be loaded
+
+cars_df <- cars
+head(cars_df)
+
+# if dist = b0 + b1speed + errors, where dist = y and speed = x then the original code is incorrect because lm(y ~x, data = name)
+# mod1 <- lm(speed ~ dist, data = cars)
+mod1 <- lm(dist ~ speed, data = cars)
+coef1 <- coef(mod1)
+coef1
+ggplot(cars, aes(x = speed, y = dist)) + geom_point(size = 2) +
+stat_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "blue",linewidth = 1) +
+labs( x = "Speed",y = "Stopping Distance") +
+theme_minimal()
+
+# original code did not have labs (labels) defined. Cannot define labels outside of a layer. Anytime I see a + need to make sure that I add the layer
+
+```
